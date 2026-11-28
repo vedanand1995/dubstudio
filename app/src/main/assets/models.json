@@ -1,0 +1,42 @@
+{
+  "asr": {
+    "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-whisper-tiny.tar.bz2",
+    "dir": "asr",
+    "sizeMb": 155,
+    "note": "Whisper tiny (multilingual, int8 + fp32 files included)"
+  },
+  "voices": [
+    {
+      "id": "hi-priyamvada",
+      "code": "hi",
+      "label": "Hindi - Priyamvada (female)",
+      "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-piper-hi_IN-priyamvada-medium-int8.tar.bz2",
+      "dir": "tts/hi-priyamvada",
+      "sizeMb": 65
+    },
+    {
+      "id": "hi-pratham",
+      "code": "hi",
+      "label": "Hindi - Pratham (male)",
+      "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-piper-hi_IN-pratham-medium-int8.tar.bz2",
+      "dir": "tts/hi-pratham",
+      "sizeMb": 65
+    },
+    {
+      "id": "ml-meera",
+      "code": "ml",
+      "label": "Malayalam - Meera (female)",
+      "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-piper-ml_IN-meera-medium-int8.tar.bz2",
+      "dir": "tts/ml-meera",
+      "sizeMb": 65
+    },
+    {
+      "id": "en-amy",
+      "code": "en",
+      "label": "English - Amy (female)",
+      "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-piper-en_US-amy-low-int8.tar.bz2",
+      "dir": "tts/en-amy",
+      "sizeMb": 65
+    }
+  ]
+}
