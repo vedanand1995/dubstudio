@@ -12,6 +12,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import app.dubstudio.pipeline.DubPipeline
 import app.dubstudio.pipeline.ModelStore
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -45,21 +46,26 @@ class DubService : Service() {
                 val sourcePath = intent.getStringExtra(EXTRA_SOURCE)
                 val voiceId = intent.getStringExtra(EXTRA_VOICE).orEmpty()
                 val lang = intent.getStringExtra(EXTRA_LANG) ?: "en"
+                val mixPercent = intent.getIntExtra(EXTRA_MIX_PERCENT, 18).coerceIn(0, 50)
                 if (sourcePath == null || voiceId.isEmpty()) {
                     stopSelf()
                     return START_NOT_STICKY
                 }
                 startForegroundSafe(0)
-                start(sourcePath, voiceId, lang)
+                start(sourcePath, voiceId, lang, mixPercent)
             }
         }
         return START_NOT_STICKY
     }
 
-    private fun start(sourcePath: String, voiceId: String, lang: String) {
+    private fun start(sourcePath: String, voiceId: String, lang: String, mixPercent: Int) {
         job?.cancel()
         DubEngine.reset()
-        DubEngine.update { it.copy(running = true, stage = "Shuru", percent = 0) }
+        val log = DubLog(this)
+        log.append("[job] start source=$sourcePath lang=$lang mix=$mixPercent%")
+        DubEngine.update {
+            it.copy(running = true, stage = "Shuru", percent = 0, lastLog = log.lastLine())
+        }
 
         job = scope.launch {
             try {
@@ -76,10 +82,17 @@ class DubService : Service() {
                     voice = voice,
                     sourceLang = lang,
                     output = output,
-                ) { stage, percent ->
-                    DubEngine.update { it.copy(stage = stage, percent = percent) }
-                    updateNotification(stage, percent)
-                }
+                    onProgress = { stage, percent ->
+                        log.append("[$stage] $percent%")
+                        DubEngine.update { it.copy(stage = stage, percent = percent, lastLog = log.lastLine()) }
+                        updateNotification(stage, percent)
+                    },
+                    musicMixPercent = mixPercent,
+                    onLog = { message ->
+                        log.append(message)
+                        DubEngine.update { it.copy(lastLog = log.lastLine()) }
+                    },
+                )
 
                 pipeline.run()
 
@@ -89,12 +102,18 @@ class DubService : Service() {
                         stage = "Dub taiyaar",
                         percent = 100,
                         outputPath = output.absolutePath,
+                        lastLog = log.lastLine(),
                     )
                 }
+                log.append("[job] completed output=${output.name}")
                 notifyDone(output)
+            } catch (e: CancellationException) {
+                log.append("[job] cancelled")
+                DubEngine.update { it.copy(running = false, stage = "Rok diya", error = null, lastLog = log.lastLine()) }
             } catch (e: Throwable) {
                 val message = e.message ?: e::class.java.simpleName
-                DubEngine.update { it.copy(running = false, stage = "Fail", error = message) }
+                log.append("[job-error] $message")
+                DubEngine.update { it.copy(running = false, stage = "Fail", error = message, lastLog = log.lastLine()) }
             } finally {
                 stopForeground(STOP_FOREGROUND_REMOVE)
                 stopSelf()
@@ -180,15 +199,17 @@ class DubService : Service() {
         const val EXTRA_SOURCE = "source"
         const val EXTRA_VOICE = "voice"
         const val EXTRA_LANG = "lang"
+        const val EXTRA_MIX_PERCENT = "mix_percent"
         private const val CHANNEL = "dubbing"
         private const val NOTIFICATION_ID = 42
 
-        fun start(context: Context, source: File, voiceId: String, lang: String) {
+        fun start(context: Context, source: File, voiceId: String, lang: String, mixPercent: Int = 18) {
             val intent = Intent(context, DubService::class.java).apply {
                 action = ACTION_START
                 putExtra(EXTRA_SOURCE, source.absolutePath)
                 putExtra(EXTRA_VOICE, voiceId)
                 putExtra(EXTRA_LANG, lang)
+                putExtra(EXTRA_MIX_PERCENT, mixPercent.coerceIn(0, 50))
             }
             androidx.core.content.ContextCompat.startForegroundService(context, intent)
         }

@@ -145,3 +145,13 @@ and each one is handled here on purpose:
   sherpa-onnx and ML Kit APIs used are the published ones (sherpa-onnx
   v1.13.8 Kotlin API, `com.google.mlkit:translate:17.0.3`), but expect to fix
   small compile errors on the first build.
+
+## Recent improvements
+
+- Repeated ASR and translated sentences are collapsed so a Whisper loop does not repeat the same phrase over and over.
+- Individual line failures are retried up to three times with a delay and recorded in the app-private `files/dubstudio.log` log.
+- Translated lines are split into sentences, rendered separately, and joined with 100 ms gaps. Audio is duration-fitted within the requested 0.75–1.35× speed range, mixed with optional original audio, peak-normalized to -1 dB, and given 8 ms fades.
+- The home screen separates male and female voice choices, offers an original-audio mix slider (0–50%, default 18%; this is a mix, not vocal removal), shows loading feedback, and provides a live log viewer with copy/share.
+- Finished WAV files can be saved to a user-selected location using Android's Storage Access Framework.
+
+These changes are a first implementation slice, not the full attached build spec. Automatic pitch-based speaker selection, durable per-line resume/boot recovery, all-model management and OPUS-MT fallback, MP4 muxing, partial preview, and SRT verification are still not implemented. APK decompilation in `apk-decompiled/` remains best-effort reference material, not the build source.

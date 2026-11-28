@@ -1,25 +1,16 @@
 package app.dubstudio.pipeline
 
 import android.content.Context
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.RandomAccessFile
 import kotlin.coroutines.coroutineContext
 
-/**
- * The whole dub, entirely on the phone:
- * extract -> transcribe (Whisper) -> translate (ML Kit) -> speak (Piper) -> timeline.
- *
- * Internet is used only to download the models the first time. After that the
- * app works with no network, no account and no per-use cost.
- *
- * Rules this pipeline follows, because they are exactly what breaks long dubs
- * on a phone: one 12 s window in memory at a time, free space checked up front
- * with a real number, progress reported before every stage, and the work runs
- * in a foreground service instead of a screen's coroutine scope.
- */
+/** Offline pipeline: extract -> ASR -> translate -> sentence TTS -> timed WAV. */
 class DubPipeline(
     private val context: Context,
     private val source: File,
@@ -27,32 +18,32 @@ class DubPipeline(
     private val sourceLang: String,
     private val output: File,
     private val onProgress: suspend (String, Int) -> Unit,
+    private val musicMixPercent: Int = 18,
+    private val onLog: suspend (String) -> Unit = {},
 ) {
-
     suspend fun run(): File = withContext(Dispatchers.Default) {
         val store = ModelStore(context)
         val manifest = store.manifest()
 
-        onProgress("Models check", 1)
+        onProgress("1.1 Models check", 1)
         store.ensure(manifest.asrUrl, manifest.asrDir) { p ->
-            onProgress("Speech model download", 1 + p / 5)
+            onProgress("1.2 Speech model $p%", 1 + p / 5)
         }
         store.ensure(voice.url, voice.dir) { p ->
-            onProgress("Voice model download", 21 + p / 5)
+            onProgress("1.3 Voice model $p%", 21 + p / 5)
         }
 
-        onProgress("Audio nikaal raha hoon", 44)
+        onProgress("2.1 Audio decode", 44)
         val pcm = File(context.cacheDir, "source-${System.currentTimeMillis()}.pcm")
         val extractor = AudioExtractor(source)
         val info = extractor.probe()
         val durationSec = (info.durationUs / 1_000_000.0).coerceAtLeast(0.1)
 
-        // 16 kHz 16-bit input + output WAV + a safety margin, checked up front.
         val needed = (durationSec * AudioExtractor.SAMPLE_RATE * 2).toLong() +
             (durationSec * 22050 * 2).toLong() + 200L * 1024 * 1024
         if (context.cacheDir.usableSpace < needed) {
             throw IllegalStateException(
-                "Jagah kam hai: is file ke liye kam se kam ${needed / 1024 / 1024} MB khali chahiye"
+                "Storage low: need at least ${needed / 1024 / 1024} MB free"
             )
         }
 
@@ -64,67 +55,101 @@ class DubPipeline(
         }
 
         val asrFiles = store.resolveAsr(manifest)
-            ?: throw IllegalStateException("Speech model adhoora hai - delete karke dobara download karein")
+            ?: throw IllegalStateException("Speech model incomplete; remove it and download again")
         val ttsFiles = store.resolveTts(voice)
-            ?: throw IllegalStateException("Voice model adhoora hai - delete karke dobara download karein")
+            ?: throw IllegalStateException("Voice model incomplete; remove it and download again")
 
-        onProgress("Speech model load", 48)
+        onProgress("1.2 Speech model ready", 48)
         val asr = WhisperAsr(asrFiles, sourceLang)
-        onProgress("Voice model load", 52)
+        onProgress("1.3 Voice ready", 52)
         val tts = PiperTts(ttsFiles)
-        onProgress("Translation model load", 56)
+        onProgress("1.4 Translation model", 56)
         val translator = MlKitTranslator(sourceLang, voice.code)
 
         var writer: WavWriter? = null
         try {
             translator.prepare()
-
             val outRate = tts.sampleRate
             val chunkSec = 12.0
             val chunkSamples = (chunkSec * AudioExtractor.SAMPLE_RATE).toInt()
-            val chunkFrames = (chunkSec * outRate).toInt()
-            val fadeFrames = (0.02 * outRate).toInt().coerceAtLeast(1)
+            val nominalChunkFrames = (chunkSec * outRate).toInt()
             val totalChunks = ((frames + chunkSamples - 1) / chunkSamples).toInt().coerceAtLeast(1)
-
+            val totalOutputFrames = (frames.toDouble() * outRate / AudioExtractor.SAMPLE_RATE).toLong()
             val wav = WavWriter(output, outRate)
             writer = wav
 
             RandomAccessFile(pcm, "r").use { raf ->
-                var index = 0
-                while (index < totalChunks) {
+                for (index in 0 until totalChunks) {
                     coroutineContext.ensureActive()
                     val samples = AudioExtractor.readChunk(raf, index, chunkSamples)
-                    val buffer = FloatArray(chunkFrames)
+                    val windowFrames = minOf(
+                        nominalChunkFrames.toLong(),
+                        (totalOutputFrames - index.toLong() * nominalChunkFrames).coerceAtLeast(0L),
+                    ).toInt()
+                    val original = AudioPostProcessor.resample(
+                        samples, AudioExtractor.SAMPLE_RATE, outRate,
+                    )
+                    var narration = FloatArray(0)
+                    var lineStatus = "silence"
+                    var lastError: String? = null
 
                     if (samples.isNotEmpty()) {
-                        val text = runCatching { asr.transcribe(samples) }.getOrDefault("")
-                        if (text.isNotBlank()) {
-                            val translated = runCatching { translator.translate(text) }.getOrNull()
-                            if (!translated.isNullOrBlank()) {
-                                val audio = runCatching { tts.speak(translated) }.getOrNull()
-                                if (audio != null && audio.isNotEmpty()) {
-                                    // Place the line at the start of its window and cut it
-                                    // to the window, so later lines never drift.
-                                    val n = minOf(audio.size, chunkFrames)
-                                    System.arraycopy(audio, 0, buffer, 0, n)
-                                    val fade = minOf(fadeFrames, n)
-                                    for (i in 0 until fade) {
-                                        buffer[n - 1 - i] *= i.toFloat() / fade
+                        // Whisper can hallucinate a phrase repeatedly over music/silence.
+                        for (attempt in 1..3) {
+                            try {
+                                val recognized = TextCleanup.collapseRepeatedSentences(asr.transcribe(samples))
+                                onLog("[asr] line ${index + 1}/$totalChunks: ${recognized.text} (${recognized.text.length} chars, ${(recognized.repeatedFraction * 100).toInt()}% repeated)")
+                                if (recognized.text.isBlank()) {
+                                    lineStatus = "no speech"
+                                    break
+                                }
+                                val translatedRaw = translator.translate(recognized.text)
+                                val translated = TextCleanup.collapseRepeatedSentences(translatedRaw)
+                                onLog("[translate] line ${index + 1}/$totalChunks: ${translated.text} (${translated.text.length} chars, ${(translated.repeatedFraction * 100).toInt()}% repeated)")
+                                if (translated.text.isBlank()) throw IllegalStateException("Translation returned empty text")
+
+                                val rendered = ArrayList<FloatArray>()
+                                val gapFrames = (outRate * 0.1).toInt()
+                                val sentences = TextCleanup.sentences(translated.text)
+                                for ((sentenceIndex, sentence) in sentences.withIndex()) {
+                                    val spoken = tts.speak(sentence)
+                                    if (spoken.isNotEmpty()) rendered += spoken
+                                    if (sentenceIndex < sentences.lastIndex && gapFrames > 0) {
+                                        rendered += FloatArray(gapFrames)
                                     }
                                 }
+                                narration = concatenate(rendered)
+                                lineStatus = "spoken"
+                                lastError = null
+                                break
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (e: Exception) {
+                                lastError = e.message ?: e.javaClass.simpleName
+                                onLog("[retry] line ${index + 1}/$totalChunks attempt $attempt/3: $lastError")
+                                if (attempt < 3) delay(4_000)
                             }
                         }
                     }
 
-                    wav.write(buffer)
-                    index++
-                    val percent = 60 + (38.0 * index / totalChunks).toInt().coerceIn(0, 38)
-                    onProgress("Dubbed audio ($index/$totalChunks)", percent)
+                    if (lastError != null) onLog("[line-error] ${index + 1}/$totalChunks: $lastError")
+                    val fitted = AudioPostProcessor.fitDuration(narration, windowFrames)
+                    val finalWindow = AudioPostProcessor.mixNormalizeAndFade(
+                        narration = fitted,
+                        background = if (narration.isNotEmpty()) original else FloatArray(0),
+                        backgroundPercent = musicMixPercent,
+                        sampleRate = outRate,
+                        frameCount = windowFrames,
+                    )
+                    wav.write(finalWindow)
+                    onLog("[voice] ${voice.label}; [tts] line ${index + 1}/$totalChunks, ${lineStatus}, ${finalWindow.size} frames")
+                    val percent = 60 + (39.0 * (index + 1) / totalChunks).toInt().coerceIn(0, 39)
+                    onProgress("3.${index + 1} line ${index + 1}/$totalChunks", percent)
                 }
             }
 
-            wav.padTo((durationSec * outRate).toLong())
-            onProgress("File taiyaar", 99)
+            wav.padTo(totalOutputFrames)
+            onProgress("9.9 Done", 100)
             return@withContext output
         } finally {
             runCatching { translator.close() }
@@ -133,5 +158,16 @@ class DubPipeline(
             runCatching { writer?.close() }
             pcm.delete()
         }
+    }
+
+    private fun concatenate(parts: List<FloatArray>): FloatArray {
+        val total = parts.sumOf { it.size }
+        val output = FloatArray(total)
+        var offset = 0
+        for (part in parts) {
+            System.arraycopy(part, 0, output, offset, part.size)
+            offset += part.size
+        }
+        return output
     }
 }

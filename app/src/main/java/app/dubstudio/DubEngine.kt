@@ -9,6 +9,7 @@ data class DubState(
     val percent: Int = 0,
     val outputPath: String? = null,
     val error: String? = null,
+    val lastLog: String? = null,
 )
 
 /**
