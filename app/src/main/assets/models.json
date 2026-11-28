@@ -3,40 +3,64 @@
     "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-whisper-tiny.tar.bz2",
     "dir": "asr",
     "sizeMb": 155,
-    "note": "Whisper tiny (multilingual, int8 + fp32 files included)"
+    "note": "Whisper tiny multilingual; package includes int8 and fp32 files"
   },
   "voices": [
     {
       "id": "hi-priyamvada",
       "code": "hi",
-      "label": "Hindi - Priyamvada (female)",
-      "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-piper-hi_IN-priyamvada-medium-int8.tar.bz2",
+      "label": "Hindi - Priyamvada (female, medium, non-int8)",
+      "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-piper-hi_IN-priyamvada-medium.tar.bz2",
       "dir": "tts/hi-priyamvada",
       "sizeMb": 65
     },
     {
       "id": "hi-pratham",
       "code": "hi",
-      "label": "Hindi - Pratham (male)",
-      "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-piper-hi_IN-pratham-medium-int8.tar.bz2",
+      "label": "Hindi - Pratham (male, medium, non-int8)",
+      "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-piper-hi_IN-pratham-medium.tar.bz2",
       "dir": "tts/hi-pratham",
+      "sizeMb": 65
+    },
+    {
+      "id": "hi-rohan",
+      "code": "hi",
+      "label": "Hindi - Rohan (male, medium, non-int8)",
+      "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-piper-hi_IN-rohan-medium.tar.bz2",
+      "dir": "tts/hi-rohan",
       "sizeMb": 65
     },
     {
       "id": "ml-meera",
       "code": "ml",
-      "label": "Malayalam - Meera (female)",
-      "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-piper-ml_IN-meera-medium-int8.tar.bz2",
+      "label": "Malayalam - Meera (female, medium, non-int8)",
+      "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-piper-ml_IN-meera-medium.tar.bz2",
       "dir": "tts/ml-meera",
+      "sizeMb": 65
+    },
+    {
+      "id": "ml-arjun",
+      "code": "ml",
+      "label": "Malayalam - Arjun (male, medium, non-int8)",
+      "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-piper-ml_IN-arjun-medium.tar.bz2",
+      "dir": "tts/ml-arjun",
       "sizeMb": 65
     },
     {
       "id": "en-amy",
       "code": "en",
-      "label": "English - Amy (female)",
-      "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-piper-en_US-amy-low-int8.tar.bz2",
+      "label": "English - Amy (female, medium, non-int8)",
+      "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-piper-en_US-amy-medium.tar.bz2",
       "dir": "tts/en-amy",
       "sizeMb": 65
+    },
+    {
+      "id": "en-lessac",
+      "code": "en",
+      "label": "English - Lessac (male, high, non-int8)",
+      "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-piper-en_US-lessac-high.tar.bz2",
+      "dir": "tts/en-lessac",
+      "sizeMb": 111
     }
   ]
 }

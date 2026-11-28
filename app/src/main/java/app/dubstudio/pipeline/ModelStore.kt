@@ -2,6 +2,8 @@ package app.dubstudio.pipeline
 
 import android.content.Context
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import org.apache.commons.compress.archivers.tar.TarArchiveInputStream
 import org.apache.commons.compress.compressors.bzip2.BZip2CompressorInputStream
@@ -95,20 +97,50 @@ class ModelStore(private val context: Context) {
 
     fun asrReady(m: ModelManifest): Boolean = resolveAsr(m) != null
 
-    /** Downloads and unpacks [url] into models/<dirName> when it is not there yet. */
+    /** Downloads and unpacks [url], repairing partial/corrupt folders with up to three attempts. */
     suspend fun ensure(url: String, dirName: String, onProgress: suspend (Int) -> Unit) {
         val target = File(root, dirName)
-        if (listFiles(target).isNotEmpty()) {
+        if (isComplete(dirName)) {
             onProgress(100)
             return
         }
         withContext(Dispatchers.IO) {
-            target.mkdirs()
             val archive = File(context.cacheDir, "model-${dirName.replace('/', '-')}.tar.bz2")
-            download(url, archive, onProgress)
-            extract(archive, target)
-            archive.delete()
+            var lastError: Throwable? = null
+            for (attempt in 1..3) {
+                target.deleteRecursively()
+                archive.delete()
+                target.mkdirs()
+                try {
+                    download(url, archive, onProgress)
+                    extract(archive, target)
+                    check(isComplete(dirName)) { "Model folder is incomplete after extraction: $dirName" }
+                    archive.delete()
+                    onProgress(100)
+                    return@withContext
+                } catch (error: CancellationException) {
+                    target.deleteRecursively()
+                    archive.delete()
+                    throw error
+                } catch (error: Throwable) {
+                    lastError = error
+                    target.deleteRecursively()
+                    archive.delete()
+                    if (attempt < 3) delay(4_000)
+                }
+            }
+            throw IllegalStateException("Model $dirName failed after 3 attempts: ${lastError?.message}", lastError)
         }
+    }
+
+    fun isComplete(dirName: String): Boolean {
+        val files = listFiles(File(root, dirName))
+        if (dirName == "asr") {
+            return files.any { it.name.contains("encoder") && it.name.endsWith(".onnx") } &&
+                files.any { it.name.contains("decoder") && it.name.endsWith(".onnx") } &&
+                files.any { it.name.endsWith("tokens.txt") }
+        }
+        return files.any { it.name.endsWith(".onnx") } && files.any { it.name.endsWith("tokens.txt") }
     }
 
     private suspend fun download(url: String, out: File, onProgress: suspend (Int) -> Unit) {
@@ -124,6 +156,7 @@ class ModelStore(private val context: Context) {
             }
             val total = conn.contentLengthLong
             var done = 0L
+            var lastHeartbeat = System.currentTimeMillis()
             conn.inputStream.use { input ->
                 FileOutputStream(out).use { output ->
                     val buf = ByteArray(256 * 1024)
@@ -133,6 +166,11 @@ class ModelStore(private val context: Context) {
                         output.write(buf, 0, n)
                         done += n
                         if (total > 0) onProgress(((done * 100) / total).toInt().coerceIn(0, 100))
+                        val now = System.currentTimeMillis()
+                        if (now - lastHeartbeat >= 10_000L) {
+                            if (total <= 0) onProgress(0)
+                            lastHeartbeat = now
+                        }
                     }
                 }
             }

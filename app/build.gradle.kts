@@ -32,6 +32,7 @@ android {
     packaging {
         // sherpa-onnx ships its own .so files; keep them uncompressed-free and avoid duplicate notices
         resources.excludes += setOf("/META-INF/{AL2.0,LGPL2.1}", "/META-INF/DEPENDENCIES")
+        jniLibs.pickFirsts += "**/libonnxruntime.so"
     }
 }
 
@@ -51,6 +52,8 @@ dependencies {
 
     // On-device translation (models download once, then run offline on the phone)
     implementation("com.google.mlkit:translate:17.0.3")
+    // Offline OPUS-MT fallback; sherpa-onnx AAR also packages ONNX Runtime's native library.
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.20.0")
 
     // .tar.bz2 model archives
     implementation("org.apache.commons:commons-compress:1.27.1")

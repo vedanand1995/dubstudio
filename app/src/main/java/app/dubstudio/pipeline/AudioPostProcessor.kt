@@ -114,3 +114,45 @@ object AudioPostProcessor {
         return output
     }
 }
+
+/** Autocorrelation-based F0 estimate for a short source-audio window. */
+object SpeechPitchEstimator {
+    fun estimateHz(samples: FloatArray, sampleRate: Int = AudioExtractor.SAMPLE_RATE): Float? {
+        val win = (sampleRate * 0.04f).toInt().coerceAtLeast(1)
+        if (samples.size < win * 2 || sampleRate <= 0) return null
+        var bestStart = 0
+        var bestEnergy = 0f
+        for (start in 0..samples.size - win step win) {
+            var energy = 0f
+            for (i in start until start + win) energy += kotlin.math.abs(samples[i])
+            if (energy > bestEnergy) { bestEnergy = energy; bestStart = start }
+        }
+        if (bestEnergy < win * 0.002f) return null
+        val minLag = (sampleRate / 350).coerceAtLeast(1)
+        val maxLag = minOf(sampleRate / 70, win - 1)
+        var bestLag = 0
+        var bestCorr = 0f
+        var energyA = 0f
+        var energyB = 0f
+        for (lag in minLag..maxLag) {
+            var corr = 0f
+            energyA = 0f
+            energyB = 0f
+            for (i in 0 until win - lag) {
+                val a = samples[bestStart + i]
+                val b = samples[bestStart + i + lag]
+                corr += a * b
+                energyA += a * a
+                energyB += b * b
+            }
+            val normalized = if (energyA <= 0f || energyB <= 0f) 0f else corr / kotlin.math.sqrt(energyA * energyB)
+            if (normalized > bestCorr) { bestCorr = normalized; bestLag = lag }
+        }
+        if (bestLag == 0 || bestCorr < 0.12f) return null
+        return sampleRate.toFloat() / bestLag
+    }
+
+    /** Unknown/unvoiced lines default to the female voice rather than skipping speech. */
+    fun isFemale(samples: FloatArray, thresholdHz: Float = 165f): Boolean =
+        (estimateHz(samples) ?: thresholdHz) >= thresholdHz
+}
