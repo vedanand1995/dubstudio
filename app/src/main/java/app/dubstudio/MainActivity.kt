@@ -183,20 +183,31 @@ private fun DubScreen() {
                 val results = parsed.cues.map { cue ->
                     val chunk = floor(cue.startMs.toDouble() / SrtVerifier.ASR_WINDOW_DURATION_MS).toInt()
                     val start = chunk * SrtVerifier.ASR_WINDOW_DURATION_MS
-                    val recognized = transcript[chunk]?.text.orEmpty()
-                    SrtVerifier.verifyCue(cue, recognized, start, start + SrtVerifier.ASR_WINDOW_DURATION_MS,
-                        timingThresholdMs = 750L, minimumTextSimilarity = 0.25)
+                    val recognized = transcript[chunk]?.text?.takeIf { it.isNotBlank() }
+                    val verification = recognized?.let {
+                        SrtVerifier.verifyCue(cue, it, start, start + SrtVerifier.ASR_WINDOW_DURATION_MS,
+                            timingThresholdMs = 750L, minimumTextSimilarity = 0.25)
+                    }
+                    Triple(cue, chunk, verification)
                 }
-                val mismatches = results.filter { !it.textMatches || !it.timingMatches }
+                val checked = results.mapNotNull { it.third }
+                val unavailable = results.filter { it.third == null }
+                val mismatches = checked.filter { !it.textMatches || !it.timingMatches }
                 srtResult = buildString {
                     append("SRT verification only — transcript was not changed. ")
-                    append("${results.size - mismatches.size}/${results.size} cues match. ")
+                    append("${checked.size}/${results.size} cues checked; ${unavailable.size} could not be checked because ASR text is unavailable. ")
+                    if (checked.isEmpty()) append("No cue could be compared yet. ")
+                    else append("${checked.size - mismatches.size}/${checked.size} checked cues match. ")
                     append("Timing is coarse because ASR currently provides 12-second windows, not word timestamps.\n\n")
                     mismatches.take(80).forEach { r ->
                         append("Cue ${r.cueIndex}: ")
                         if (!r.textMatches) append("text mismatch (${(r.textSimilarity * 100).toInt()}% similarity); ")
                         if (!r.timingMatches) append("outside 12s ASR window (start ${r.startOffsetMs} ms, end ${r.endOffsetMs} ms); ")
                         append("\nSRT: ${r.expectedText}\nASR: ${r.recognizedText}\n\n")
+                    }
+                    unavailable.take(80).forEach { (cue, chunk, _) ->
+                        append("Cue ${cue.index}: not verifiable; no ASR text for the 12s window starting ${chunk * SrtVerifier.ASR_WINDOW_DURATION_MS} ms.\n")
+                        append("SRT: ${cue.text}\nASR: unavailable\n\n")
                     }
                     if (parsed.errors.isNotEmpty()) append("Parse errors: ${parsed.errors.size}\n")
                 }

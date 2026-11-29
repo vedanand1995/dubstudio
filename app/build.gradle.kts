@@ -61,4 +61,6 @@ dependencies {
     // Speech recognition + speech synthesis, fully on-device.
     // Run scripts/fetch_runtime.sh once to place the AAR in app/libs/.
     implementation(files("libs/sherpa-onnx.aar"))
+
+    testImplementation("junit:junit:4.13.2")
 }

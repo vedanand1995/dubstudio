@@ -90,8 +90,9 @@ object SrtVerifier {
     }
 
     /**
-     * Verify one cue against ASR output for its corresponding 12-second window. The cue's times
-     * are compared with [sourceWindowStartMs, sourceWindowEndMs]; offsets are cue minus window.
+     * Verify one cue against ASR output for its corresponding 12-second window. Timing passes when
+     * the cue is contained in that window, allowing [timingThresholdMs] tolerance at either edge.
+     * Offsets are cue boundaries minus the corresponding window boundaries.
      */
     fun verifyCue(
         cue: SrtCue,
@@ -118,7 +119,7 @@ object SrtVerifier {
             textMatches = similarity >= minimumTextSimilarity,
             startOffsetMs = startOffset,
             endOffsetMs = endOffset,
-            timingMatches = absLong(startOffset) <= timingThresholdMs && absLong(endOffset) <= timingThresholdMs
+            timingMatches = startOffset >= -timingThresholdMs && endOffset <= timingThresholdMs
         )
     }
 
@@ -175,5 +176,4 @@ object SrtVerifier {
         }
     }
 
-    private fun absLong(value: Long): Long = if (value == Long.MIN_VALUE) Long.MAX_VALUE else kotlin.math.abs(value)
 }

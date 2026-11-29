@@ -22,7 +22,10 @@ internal class OpusMt(private val dir: File, private val modelId: String) : Auto
 
     suspend fun prepare() = withContext(Dispatchers.IO) {
         dir.mkdirs()
-        val base = "https://huggingface.co/Helsinki-NLP/$modelId/resolve/main"
+        require(modelId.matches(Regex("[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+"))) {
+            "Invalid Hugging Face model ID '$modelId'"
+        }
+        val base = "https://huggingface.co/$modelId/resolve/main"
         val files = listOf(
             "encoder.onnx" to "$base/onnx/encoder_model_quantized.onnx",
             "decoder.onnx" to "$base/onnx/decoder_model_quantized.onnx",
