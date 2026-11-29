@@ -14,6 +14,7 @@ android {
         targetSdk = 35
         versionCode = 1
         versionName = "1.0"
+        ndk { abiFilters += setOf("arm64-v8a", "armeabi-v7a", "x86_64") }
     }
 
     buildTypes {
@@ -30,9 +31,8 @@ android {
     }
     kotlinOptions { jvmTarget = "17" }
     packaging {
-        // sherpa-onnx ships its own .so files; keep them uncompressed-free and avoid duplicate notices
+        // The downloaded sherpa AAR statically links ONNX Runtime; the Maven AAR owns the ORT Java/JNI pair.
         resources.excludes += setOf("/META-INF/{AL2.0,LGPL2.1}", "/META-INF/DEPENDENCIES")
-        jniLibs.pickFirsts += "**/libonnxruntime.so"
     }
 }
 
@@ -52,7 +52,7 @@ dependencies {
 
     // On-device translation (models download once, then run offline on the phone)
     implementation("com.google.mlkit:translate:17.0.3")
-    // Offline OPUS-MT fallback; sherpa-onnx AAR also packages ONNX Runtime's native library.
+    // Offline OPUS-MT fallback. Its Java/JNI runtime stays version-matched and separate from sherpa's static ORT.
     implementation("com.microsoft.onnxruntime:onnxruntime-android:1.20.0")
 
     // .tar.bz2 model archives

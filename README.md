@@ -14,6 +14,10 @@ The default voice catalog uses non-int8 Piper assets: Hindi Priyamvada, Pratham 
 
 Use JDK 17, Android SDK platform 35 and Gradle 8.7 (AGP 8.6.1). The sherpa-onnx AAR is a local prerequisite and is intentionally not committed; run `./scripts/fetch_runtime.sh` to populate `app/libs/sherpa-onnx.aar`, then build with:
 
+The script fetches sherpa-onnx v1.12.18's static-link-ONNX AAR. Its native inference engine has no external `libonnxruntime.so` dependency, leaving ONNX Runtime Android 1.20.0's Java and JNI libraries version-matched for OPUS-MT. Do not switch to the regular sherpa AAR without changing this runtime arrangement: the user's device log exposed an `OrtGetApiBase` symbol-version conflict between the regular AAR's ORT 1.28.2 and Maven ORT 1.20.0.
+
+The 32-bit x86 ABI is excluded because that sherpa release still includes a dynamically linked x86 runtime at a different version. arm64-v8a, armeabi-v7a and x86_64 remain configured.
+
 ```bash
 ./gradlew :app:assembleDebug
 ```
